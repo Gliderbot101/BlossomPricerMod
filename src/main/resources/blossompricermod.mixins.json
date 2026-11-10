@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "com.glider.blossompricermod.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [],
+  "client": [
+    "ScoreboardExtractor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

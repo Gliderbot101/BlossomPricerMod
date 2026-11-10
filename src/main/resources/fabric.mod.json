@@ -1,0 +1,32 @@
+{
+    "schemaVersion": 1,
+    "id": "blossompricermod",
+    "version": "${version}",
+    "name": "BlossomPricer Mod",
+    "description": "A mod for the BlossomCraft Minecraft server that displays an item's value from BlossomPricer in its lore",
+    "authors": ["Glider101"],
+    "contact": {
+        "homepage": "",
+        "sources": ""
+    },
+    "license": "Apache 2.0",
+    "icon": "assets/blossompricermod/icon.png",
+    "environment": "client",
+    "entrypoints": {
+        "client": [
+            "com.glider.blossompricermod.BPricer"
+        ]
+    },
+    "mixins": [
+        {
+            "config": "blossompricermod.mixins.json",
+            "environment": "client"
+        }
+    ],
+    "depends": {
+        "fabricloader": ">=0.19.5",
+        "minecraft": "~26.1.2",
+        "java": ">=25",
+        "fabric-api": "*"
+    },
+}
