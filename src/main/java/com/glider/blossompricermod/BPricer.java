@@ -2,15 +2,21 @@ package com.glider.blossompricermod;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.client.gui.screens.inventory.ShulkerBoxScreen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.Identifier;
 
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.MinecartItem;
 import net.minecraft.world.item.component.CustomData;
@@ -21,8 +27,11 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+
+import static com.glider.blossompricermod.BSuiteConnector.retrieveServer;
 
 
 public class BPricer implements ClientModInitializer {
@@ -31,22 +40,37 @@ public class BPricer implements ClientModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 	public static String server = "";
 	private static int counter = 0;
+	private static boolean firstrun = true;
 
 	public void SyncPrices(Minecraft client) {
-		assert client.player != null;
-		Inventory inventory = client.player.getInventory();
-		List<ItemStack> items = new ArrayList<ItemStack>();
-		for (int i = 0; i < inventory.getContainerSize(); i++) {
-			ItemStack stack = inventory.getItem(i);
-			if (!stack.isEmpty()) {
-				items.add(stack);
+		LOGGER.info("[BlossomPricerMod] Syncing");
+		if (Objects.equals(server, "Tulip") || Objects.equals(server, "Cherry") || Objects.equals(server, "Lotus") || Objects.equals(server, "Spirit")) {
+			Inventory inventory = client.player.getInventory();
+			List<ItemStack> items = new ArrayList<ItemStack>();
+			for (int i = 0; i < inventory.getContainerSize(); i++) {
+				ItemStack stack = inventory.getItem(i);
+				if (!stack.isEmpty()) {
+					items.add(stack);
+				}
 			}
-		}
+			if (client.screen != null) {
+				if (client.screen instanceof ContainerScreen containerScreen) {
+					ChestMenu handler = containerScreen.getMenu();
 
-		try {
-			PriceFetcher.fetchManyPrices(items);
-		} catch (IOException | InterruptedException e) {
-			;
+					for (int i = 0; i < handler.slots.size(); i++) {
+						ItemStack stack = handler.getSlot(i).getItem();
+						if (!stack.isEmpty()) {
+							items.add(stack);
+						}
+					}
+				}
+			}
+
+			try {
+				PriceFetcher.fetchManyPrices(items);
+			} catch (IOException | InterruptedException e) {
+				;
+			}
 		}
 	}
 
@@ -67,21 +91,25 @@ public class BPricer implements ClientModInitializer {
 			}
 		});
 
-		SyncPrices(Minecraft.getInstance());
-
-		ItemTooltipCallback.EVENT.register((stack, context, type, lines) -> {
-			CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
-			if (customData != null) {
-				if (customData.copyTag().contains("executableitems:ei-id")) {
-					Component customLoreLine = Component.literal("Latest Price for " + server + " : $" + PriceFetcher.getPriceStringFormatted(stack.getDisplayName().getString())).withStyle(ChatFormatting.BOLD).withStyle(ChatFormatting.LIGHT_PURPLE);
-					lines.add(customLoreLine);
-				}
+		ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+			if (screen instanceof ContainerScreen handledScreen) {
+				SyncPrices(client);
+			}
+			if (screen instanceof ShulkerBoxScreen shulkerBoxScreen) {
+				SyncPrices(client);
 			}
 		});
 
+
 		ClientTickEvents.END_CLIENT_TICK.register((client) -> {
+			if (firstrun && !Objects.equals(server, "")) {
+				retrieveServer();
+				SyncPrices(client);
+				firstrun = false;
+			}
 			if (counter >= 600) {
 				counter = 0;
+				retrieveServer();
 				SyncPrices(client);
             } else {
 				counter += 1;
