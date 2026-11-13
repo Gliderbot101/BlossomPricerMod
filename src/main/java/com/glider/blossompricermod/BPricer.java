@@ -136,7 +136,7 @@ public class BPricer implements ClientModInitializer {
 				SyncPricesAsync(client);
 				firstrun = false;
 			}
-			if (counter >= 1200) {
+			if (counter >= 600) {
 				counter = 0;
 				retrieveServer();
 				SyncPricesAsync(client);
