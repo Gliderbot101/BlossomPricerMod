@@ -12,11 +12,13 @@ repositories {
 				url = "https://api.modrinth.com/maven"
 			}
 		}
+		// forRepositories(fg.repository) // Uncomment when using ForgeGradle
 		filter {
 			includeGroup "maven.modrinth"
 		}
 	}
 }
+
 
 dependencies {
 	// To change the versions see the gradle.properties file
@@ -26,8 +28,8 @@ dependencies {
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-	compileOnly "maven.modrinth:THNrBRPW:+"
-	runtimeOnly "maven.modrinth:THNrBRPW:+"
+	compileOnly "maven.modrinth:THNrBRPW:1.0.3"
+	runtimeOnly "maven.modrinth:THNrBRPW:1.0.3"
 }
 
 processResources {

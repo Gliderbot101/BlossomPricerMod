@@ -3,6 +3,7 @@ package com.glider.blossompricermod.mixin;
 import com.glider.blossompricermod.BPricer;
 import com.glider.blossompricermod.PriceFetcher;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
@@ -19,7 +20,14 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+
+import static com.glider.blossompricermod.PriceFetcher.*;
 
 @Mixin(ItemStack.class)
 public abstract class TooltipMixin {
@@ -28,13 +36,18 @@ public abstract class TooltipMixin {
     @Final
     private static Logger LOGGER;
 
+    @Shadow
+    @Final
+    @Deprecated
+    private @org.jspecify.annotations.Nullable Holder<Item> item;
+
     @Inject(method = "getTooltipLines", at = @At("RETURN"))
     private void insertCustomLore(
             Item.TooltipContext context,
             @Nullable Player player,
             TooltipFlag flag,
             CallbackInfoReturnable<List<Component>> cir
-    ) {
+    ) throws IOException, InterruptedException {
         ItemStack stack = (ItemStack) (Object) this;
         List<Component> tooltip = cir.getReturnValue();
 
@@ -46,7 +59,23 @@ public abstract class TooltipMixin {
         if (customData != null) {
             if (customData.copyTag().contains("PublicBukkitValues")) {
                 if (customData.copyTag().getCompoundOrEmpty("PublicBukkitValues").contains("executableitems:ei-id")) {
-                    Component customLoreLine = Component.literal("Latest Price for " + BPricer.server + " : $" + PriceFetcher.getPriceStringFormatted(stack.getDisplayName().getString())).withStyle(ChatFormatting.ITALIC).withStyle(ChatFormatting.YELLOW);
+
+                    if (!PRICE_CACHE.containsKey(stack.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", "").replaceAll("\\d", "").trim())) {
+                        List<ItemStack> items = new ArrayList<ItemStack>();
+                        items.add(stack);
+                        CompletableFuture.runAsync(() -> {
+                            try {
+                                fetchManyPrices(items);
+                            } catch (IOException | InterruptedException _) {
+                                ;
+                            }
+                        }).exceptionally(throwable -> {
+                            throwable.printStackTrace();
+                            return null;
+                        });
+                    }
+
+                    Component customLoreLine = Component.literal("Latest Price for " + BPricer.server + " : " + PriceFetcher.getPriceStringFormatted(stack.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", ""))).withStyle(ChatFormatting.ITALIC).withStyle(ChatFormatting.YELLOW);
                     tooltip.add(customLoreLine);
                 }
             }

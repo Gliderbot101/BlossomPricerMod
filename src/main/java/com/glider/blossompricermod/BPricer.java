@@ -17,6 +17,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.MinecartItem;
 import net.minecraft.world.item.component.CustomData;
@@ -28,10 +29,12 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static com.glider.blossompricermod.BSuiteConnector.retrieveServer;
+import static com.glider.blossompricermod.PriceFetcher.fetchCrateIds;
 
 
 public class BPricer implements ClientModInitializer {
@@ -64,6 +67,16 @@ public class BPricer implements ClientModInitializer {
 						}
 					}
 				}
+				if (client.screen instanceof ShulkerBoxScreen shulkerBoxScreen) {
+					ShulkerBoxMenu handler = shulkerBoxScreen.getMenu();
+
+					for (int i = 0; i < handler.slots.size(); i++) {
+						ItemStack stack = handler.getSlot(i).getItem();
+						if (!stack.isEmpty()) {
+							items.add(stack);
+						}
+					}
+				}
 			}
 
 			try {
@@ -72,6 +85,15 @@ public class BPricer implements ClientModInitializer {
 				;
 			}
 		}
+	}
+
+	public void SyncPricesAsync(Minecraft client) {
+		CompletableFuture.runAsync(() -> {
+			SyncPrices(client);
+		}).exceptionally(throwable -> {
+			throwable.printStackTrace();
+			return null;
+		});
 	}
 
 	@Override
@@ -93,24 +115,31 @@ public class BPricer implements ClientModInitializer {
 
 		ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
 			if (screen instanceof ContainerScreen handledScreen) {
-				SyncPrices(client);
+				SyncPricesAsync(client);
 			}
 			if (screen instanceof ShulkerBoxScreen shulkerBoxScreen) {
-				SyncPrices(client);
+				SyncPricesAsync(client);
 			}
 		});
 
 
 		ClientTickEvents.END_CLIENT_TICK.register((client) -> {
 			if (firstrun && !Objects.equals(server, "")) {
-				retrieveServer();
-				SyncPrices(client);
+                try {
+                    fetchCrateIds();
+                } catch (IOException e) {
+                    ;
+                } catch (InterruptedException e) {
+                    ;
+                }
+                retrieveServer();
+				SyncPricesAsync(client);
 				firstrun = false;
 			}
-			if (counter >= 600) {
+			if (counter >= 1200) {
 				counter = 0;
 				retrieveServer();
-				SyncPrices(client);
+				SyncPricesAsync(client);
             } else {
 				counter += 1;
 			}

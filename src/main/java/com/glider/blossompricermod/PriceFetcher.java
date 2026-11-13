@@ -1,9 +1,14 @@
 package com.glider.blossompricermod;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
 
 import java.io.IOException;
 import java.net.URI;
@@ -12,34 +17,110 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Objects;
+import java.util.*;
+import java.util.stream.Stream;
 
+import static com.glider.blossompricermod.BPricer.LOGGER;
 import static com.glider.blossompricermod.BPricer.server;
+import static java.util.Map.entry;
 
 public class PriceFetcher {
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     public static HashMap<String, String> PRICE_CACHE = new HashMap<String, String>();
+    public static HashMap<String, String> CRATE_IDS = new HashMap<String, String>();
+    public static HashMap<String, String> NAME_MAP = new HashMap<String, String>();
+
+    public static void fetchCrateIds() throws IOException, InterruptedException {
+        if (!Objects.equals(server, "")) {
+            String requestString = "https://bc.pichuhat.dev/api/cratelist";
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(requestString))
+                    .GET()
+                    .build();
+            HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+
+            int statusCode = response.statusCode();
+            if (statusCode >= 200 && statusCode < 300) {
+                JsonObject jsonResponse = JsonParser.parseString(response.body()).getAsJsonObject();
+                if (!jsonResponse.isEmpty()) {
+                    JsonArray result = jsonResponse.get("result").getAsJsonArray();
+                    for (JsonElement jsonElement : result) {
+                        JsonObject obj = jsonElement.getAsJsonObject();
+                        CRATE_IDS.put(obj.get("CrateName").getAsString().toLowerCase(), obj.get("id").getAsString())
+;                    }
+
+                }
+            } else {
+                System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
+            }
+        }
+    }
+
+    public static String getItemNameFormatted(ItemStack item) throws IOException, InterruptedException {
+        if (CRATE_IDS.isEmpty()) {
+            fetchCrateIds();
+        }
+
+        String name = item.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", "");
+        if (NAME_MAP.containsKey(name)) {
+            return NAME_MAP.get(name);
+        }
+        ItemLore loreComponent = item.get(DataComponents.LORE);
+        if (loreComponent != null) {
+            List<Component> lines = loreComponent.lines();
+            Optional<Component> rarityLineO = lines.stream().filter(ele -> ele.getString().replace("§", "").replace("[", "").replace("]", "").toLowerCase().contains("rarity")).findFirst();
+            if (rarityLineO.isPresent()) {
+                String rarityLine = rarityLineO.get().getString().toLowerCase();
+                int raritypos = lines.stream().map(ele -> ele.getString().replace("§", "").replace("[", "").replace("]", "").toLowerCase()).toList().indexOf(rarityLine);
+                if (raritypos > 0) {
+                    int cratepos = raritypos - 1;
+                    String crateLine = lines.get(cratepos).getString().replace("§", "").replace("[", "").replace("]", "").toLowerCase();
+                    String match = "";
+                    for (String s : CRATE_IDS.keySet()) {
+                        if (crateLine.toLowerCase().contains(s.toLowerCase())) {
+                            match = CRATE_IDS.get(s);
+                        }
+                    }
+
+                    name = name + " " + match;
+                }
+            }
+        }
+        String encoded = URLEncoder.encode(name, StandardCharsets.UTF_8);
+
+        NAME_MAP.put(item.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", ""), encoded);
+
+        return encoded;
+    }
 
     public static void fetchManyPrices(List<ItemStack> items) throws IOException, InterruptedException {
         if (!Objects.equals(server, "")) {
 
             List<ItemStack> processedItems = new ArrayList<>();
             for (ItemStack item : items) {
-                if (!PRICE_CACHE.containsKey(item.getDisplayName().getString())) {
+                String key = getItemNameFormatted(item).replaceAll("\\d", "").trim();
+                if (!PRICE_CACHE.containsKey(key)) {
                     processedItems.add(item);
                 }
             }
+            String serverID = "0";
+            if (Objects.equals(server, "Cherry")) {
+                serverID = "0";
+            }
+            if (Objects.equals(server, "Spirit")) {
+                serverID = "1";
+            }
+            if (Objects.equals(server, "Lotus")) {
+                serverID = "2";
+            }
+            if (Objects.equals(server, "Tulip")) {
+                serverID = "3";
+            }
 
-
-            String requestString = "https://bc.pichuhat.dev/api/mod/itemset/" + server.toLowerCase();
+            String requestString = "https://bc.pichuhat.dev/api/mod/itemset/" + serverID + "?";
             for (ItemStack item : processedItems) {
-                String name = item.getDisplayName().getString();
-                String encoded = URLEncoder.encode(name, StandardCharsets.UTF_8);
-
-                requestString = requestString + "?item=" + encoded + "&";
+                requestString = requestString + "item=" + getItemNameFormatted(item) + "&";
             }
 
             requestString = requestString.substring(0, requestString.length() - 1);
@@ -56,7 +137,7 @@ public class PriceFetcher {
                     if (!jsonResponse.isEmpty()) {
                         for (String key : jsonResponse.keySet()) {
                             String value = jsonResponse.get(key).getAsString();
-                            PRICE_CACHE.put(key, value);
+                            PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), value);
                         }
                     }
                 } else {
@@ -66,6 +147,10 @@ public class PriceFetcher {
     }
 
     public static String getPriceStringFormatted(String itemname) {
-        return PRICE_CACHE.getOrDefault(itemname, "Unknown");
+        String res =  PRICE_CACHE.getOrDefault(itemname.replaceAll("\\d", "").trim(), "Unknown");
+        if (res.contains("UNMATCHED")) {
+            return "Unknown";
+        }
+        return res;
     }
 }
