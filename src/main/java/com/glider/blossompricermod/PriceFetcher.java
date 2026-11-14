@@ -141,8 +141,12 @@ public class PriceFetcher {
                     JsonObject jsonResponse = JsonParser.parseString(response.body()).getAsJsonObject();
                     if (!jsonResponse.isEmpty()) {
                         for (String key : jsonResponse.keySet()) {
-                            String value = jsonResponse.get(key).getAsString();
-                            PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), value);
+                            try {
+                                String value = jsonResponse.get(key).getAsString();
+                                PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), value);
+                            } catch (Exception _) {
+                                ;
+                            }
                         }
                     }
                 } else {
