@@ -34,9 +34,11 @@ public class PriceFetcher {
     public static HashMap<String, String> CRATE_IDS = new HashMap<String, String>();
     public static HashMap<String, String> NAME_MAP = new HashMap<String, String>();
     public static long LAST_ERROR = 0;
+    public static long LAST_ERROR_C = 0;
 
 
     public static void fetchCrateIds() throws IOException, InterruptedException {
+        if (LAST_ERROR_C == 0 || Instant.now().getEpochSecond() - LAST_ERROR_C > 60*10) {
         if (!Objects.equals(server, "")) {
             if (CRATE_IDS.isEmpty()) {
                 String requestString = "https://bc.pichuhat.dev/api/cratelist";
@@ -60,9 +62,11 @@ public class PriceFetcher {
 
                     }
                 } else {
+                    LAST_ERROR_C = Instant.now().getEpochSecond();
                     System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
                 }
             }
+        }
         }
     }
 
