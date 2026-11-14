@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -18,6 +19,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Stream;
 
@@ -30,6 +33,8 @@ public class PriceFetcher {
     public static HashMap<String, String> PRICE_CACHE = new HashMap<String, String>();
     public static HashMap<String, String> CRATE_IDS = new HashMap<String, String>();
     public static HashMap<String, String> NAME_MAP = new HashMap<String, String>();
+    public static long LAST_ERROR = 0;
+
 
     public static void fetchCrateIds() throws IOException, InterruptedException {
         if (!Objects.equals(server, "")) {
@@ -100,57 +105,72 @@ public class PriceFetcher {
 
     public static void fetchManyPrices(List<ItemStack> items) throws IOException, InterruptedException {
         if (!Objects.equals(server, "")) {
+            if (LAST_ERROR == 0 || Instant.now().getEpochSecond() - LAST_ERROR > 60*10) {
 
-            List<ItemStack> processedItems = new ArrayList<>();
-            for (ItemStack item : items) {
-                String key = URLDecoder.decode(getItemNameFormatted(item), StandardCharsets.UTF_8).replaceAll("\\d", "").trim();
-                if (!PRICE_CACHE.containsKey(key)) {
-                    processedItems.add(item);
+                List<ItemStack> processedItems = new ArrayList<>();
+                for (ItemStack item : items) {
+                    String key = URLDecoder.decode(getItemNameFormatted(item), StandardCharsets.UTF_8).replaceAll("\\d", "").trim();
+                    if (!PRICE_CACHE.containsKey(key)) {
+                        processedItems.add(item);
+                    }
                 }
-            }
-            if (!processedItems.isEmpty()) {
-                String serverID = "0";
-                if (Objects.equals(server, "Cherry")) {
-                    serverID = "0";
-                }
-                if (Objects.equals(server, "Spirit")) {
-                    serverID = "1";
-                }
-                if (Objects.equals(server, "Lotus")) {
-                    serverID = "2";
-                }
-                if (Objects.equals(server, "Tulip")) {
-                    serverID = "3";
-                }
+                if (!processedItems.isEmpty()) {
+                    String serverID = "0";
+                    if (Objects.equals(server, "Cherry")) {
+                        serverID = "0";
+                    }
+                    if (Objects.equals(server, "Spirit")) {
+                        serverID = "1";
+                    }
+                    if (Objects.equals(server, "Lotus")) {
+                        serverID = "2";
+                    }
+                    if (Objects.equals(server, "Tulip")) {
+                        serverID = "3";
+                    }
 
-                String requestString = "https://bc.pichuhat.dev/api/mod/itemset/" + serverID + "?";
-                for (ItemStack item : processedItems) {
-                    requestString = requestString + "item=" + getItemNameFormatted(item) + "&";
-                }
+                    String requestString = "https://bc.pichuhat.dev/api/mod/itemset/" + serverID + "?";
+                    for (ItemStack item : processedItems) {
+                        requestString = requestString + "item=" + getItemNameFormatted(item) + "&";
+                    }
 
-                requestString = requestString.substring(0, requestString.length() - 1);
+                    requestString = requestString.substring(0, requestString.length() - 1);
 
-                HttpRequest request = HttpRequest.newBuilder()
-                        .uri(URI.create(requestString))
-                        .GET()
-                        .build();
-                HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+                    HttpRequest request = HttpRequest.newBuilder()
+                            .uri(URI.create(requestString))
+                            .GET()
+                            .build();
+                    HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
-                int statusCode = response.statusCode();
-                if (statusCode >= 200 && statusCode < 300) {
-                    JsonObject jsonResponse = JsonParser.parseString(response.body()).getAsJsonObject();
-                    if (!jsonResponse.isEmpty()) {
-                        for (String key : jsonResponse.keySet()) {
-                            try {
-                                String value = jsonResponse.get(key).getAsString();
-                                PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), value);
-                            } catch (Exception _) {
-                                ;
+                    int statusCode = response.statusCode();
+                    if (statusCode >= 200 && statusCode < 300) {
+                        JsonObject jsonResponse = JsonParser.parseString(response.body()).getAsJsonObject();
+                        if (!jsonResponse.isEmpty()) {
+                            for (String key : jsonResponse.keySet()) {
+                                try {
+                                    String value = jsonResponse.get(key).getAsString();
+                                    PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), value);
+                                } catch (Exception _) {
+                                    for (ItemStack i : processedItems) {
+                                        PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), "UNMATCHED");
+                                    }
+                                }
+                            }
+                        } else {
+                            for (ItemStack i : processedItems) {
+                                String key = URLDecoder.decode(getItemNameFormatted(i), StandardCharsets.UTF_8).replaceAll("\\d", "").trim();
+                                PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), "UNMATCHED");
                             }
                         }
+                    } else {
+                        for (ItemStack i : processedItems) {
+                            String key = URLDecoder.decode(getItemNameFormatted(i), StandardCharsets.UTF_8).replaceAll("\\d", "").trim();
+                            PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), "UNMATCHED");
+                        }
+                        Minecraft.getInstance().player.sendSystemMessage(Component.literal("Failed to send request to BlossomPricer server, retrying in 10min"));
+                        System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
+                        LAST_ERROR = Instant.now().getEpochSecond();
                     }
-                } else {
-                    System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
                 }
             }
         }
