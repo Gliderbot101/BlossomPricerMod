@@ -12,6 +12,7 @@ import net.minecraft.world.item.component.ItemLore;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -32,27 +33,30 @@ public class PriceFetcher {
 
     public static void fetchCrateIds() throws IOException, InterruptedException {
         if (!Objects.equals(server, "")) {
-            String requestString = "https://bc.pichuhat.dev/api/cratelist";
+            if (CRATE_IDS.isEmpty()) {
+                String requestString = "https://bc.pichuhat.dev/api/cratelist";
 
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(requestString))
-                    .GET()
-                    .build();
-            HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(requestString))
+                        .GET()
+                        .build();
+                HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
-            int statusCode = response.statusCode();
-            if (statusCode >= 200 && statusCode < 300) {
-                JsonObject jsonResponse = JsonParser.parseString(response.body()).getAsJsonObject();
-                if (!jsonResponse.isEmpty()) {
-                    JsonArray result = jsonResponse.get("result").getAsJsonArray();
-                    for (JsonElement jsonElement : result) {
-                        JsonObject obj = jsonElement.getAsJsonObject();
-                        CRATE_IDS.put(obj.get("CrateName").getAsString().toLowerCase(), obj.get("id").getAsString())
-;                    }
+                int statusCode = response.statusCode();
+                if (statusCode >= 200 && statusCode < 300) {
+                    JsonObject jsonResponse = JsonParser.parseString(response.body()).getAsJsonObject();
+                    if (!jsonResponse.isEmpty()) {
+                        JsonArray result = jsonResponse.get("result").getAsJsonArray();
+                        for (JsonElement jsonElement : result) {
+                            JsonObject obj = jsonElement.getAsJsonObject();
+                            CRATE_IDS.put(obj.get("CrateName").getAsString().toLowerCase(), obj.get("id").getAsString())
+                            ;
+                        }
 
+                    }
+                } else {
+                    System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
                 }
-            } else {
-                System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
             }
         }
     }
@@ -99,31 +103,32 @@ public class PriceFetcher {
 
             List<ItemStack> processedItems = new ArrayList<>();
             for (ItemStack item : items) {
-                String key = getItemNameFormatted(item).replaceAll("\\d", "").trim();
+                String key = URLDecoder.decode(getItemNameFormatted(item), StandardCharsets.UTF_8).replaceAll("\\d", "").trim();
                 if (!PRICE_CACHE.containsKey(key)) {
                     processedItems.add(item);
                 }
             }
-            String serverID = "0";
-            if (Objects.equals(server, "Cherry")) {
-                serverID = "0";
-            }
-            if (Objects.equals(server, "Spirit")) {
-                serverID = "1";
-            }
-            if (Objects.equals(server, "Lotus")) {
-                serverID = "2";
-            }
-            if (Objects.equals(server, "Tulip")) {
-                serverID = "3";
-            }
+            if (!processedItems.isEmpty()) {
+                String serverID = "0";
+                if (Objects.equals(server, "Cherry")) {
+                    serverID = "0";
+                }
+                if (Objects.equals(server, "Spirit")) {
+                    serverID = "1";
+                }
+                if (Objects.equals(server, "Lotus")) {
+                    serverID = "2";
+                }
+                if (Objects.equals(server, "Tulip")) {
+                    serverID = "3";
+                }
 
-            String requestString = "https://bc.pichuhat.dev/api/mod/itemset/" + serverID + "?";
-            for (ItemStack item : processedItems) {
-                requestString = requestString + "item=" + getItemNameFormatted(item) + "&";
-            }
+                String requestString = "https://bc.pichuhat.dev/api/mod/itemset/" + serverID + "?";
+                for (ItemStack item : processedItems) {
+                    requestString = requestString + "item=" + getItemNameFormatted(item) + "&";
+                }
 
-            requestString = requestString.substring(0, requestString.length() - 1);
+                requestString = requestString.substring(0, requestString.length() - 1);
 
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create(requestString))
@@ -142,6 +147,7 @@ public class PriceFetcher {
                     }
                 } else {
                     System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
+                }
             }
         }
     }
