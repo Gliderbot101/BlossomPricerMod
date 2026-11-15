@@ -3,6 +3,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -44,6 +45,8 @@ public class BPricer implements ClientModInitializer {
 	public static String server = "";
 	private static int counter = 0;
 	private static boolean firstrun = true;
+
+	public static String MOD_VERSION;
 
 	public void SyncPrices(Minecraft client) {
 		LOGGER.info("[BlossomPricerMod] Syncing");
@@ -112,6 +115,12 @@ public class BPricer implements ClientModInitializer {
 				LOGGER.error(s);
 			}
 		});
+
+
+		MOD_VERSION = FabricLoader.getInstance()
+				.getModContainer(MOD_ID)
+				.map(container -> container.getMetadata().getVersion().getFriendlyString())
+				.orElse("Unknown");
 
 		ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
 			if (screen instanceof ContainerScreen handledScreen) {

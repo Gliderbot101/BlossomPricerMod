@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
@@ -24,8 +25,8 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Stream;
 
-import static com.glider.blossompricermod.BPricer.LOGGER;
-import static com.glider.blossompricermod.BPricer.server;
+import static com.glider.blossompricermod.BPricer.*;
+import static com.google.gson.JsonParser.parseString;
 import static java.util.Map.entry;
 
 public class PriceFetcher {
@@ -36,22 +37,28 @@ public class PriceFetcher {
     public static long LAST_ERROR = 0;
     public static long LAST_ERROR_C = 0;
 
+    public static long LAST_REQUEST = 0;
+
+    public static List<ItemStack> REQUEST_QUEUE = new ArrayList<>();
+
+
 
     public static void fetchCrateIds() throws IOException, InterruptedException {
-        if (LAST_ERROR_C == 0 || Instant.now().getEpochSecond() - LAST_ERROR_C > 60*10) {
+        if (LAST_ERROR_C == 0 || Instant.now().getEpochSecond() - LAST_ERROR_C > 60*5) {
         if (!Objects.equals(server, "")) {
             if (CRATE_IDS.isEmpty()) {
                 String requestString = "https://bc.pichuhat.dev/api/cratelist";
 
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create(requestString))
+                        .header("User-Agent", "BlossomPricerClient/" + MOD_VERSION + " (+bc.pichuhat.dev)")
                         .GET()
                         .build();
                 HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
                 int statusCode = response.statusCode();
                 if (statusCode >= 200 && statusCode < 300) {
-                    JsonObject jsonResponse = JsonParser.parseString(response.body()).getAsJsonObject();
+                    JsonObject jsonResponse = parseString(response.body()).getAsJsonObject();
                     if (!jsonResponse.isEmpty()) {
                         JsonArray result = jsonResponse.get("result").getAsJsonArray();
                         for (JsonElement jsonElement : result) {
@@ -63,6 +70,8 @@ public class PriceFetcher {
                     }
                 } else {
                     LAST_ERROR_C = Instant.now().getEpochSecond();
+                    assert Minecraft.getInstance().player != null;
+                    Minecraft.getInstance().player.sendSystemMessage(Component.literal("Failed to send request to BlossomPricer server, retrying in 5mins").withStyle(ChatFormatting.RED).withStyle(ChatFormatting.BOLD));
                     System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
                 }
             }
@@ -109,8 +118,12 @@ public class PriceFetcher {
 
     public static void fetchManyPrices(List<ItemStack> items) throws IOException, InterruptedException {
         if (!Objects.equals(server, "")) {
-            if (LAST_ERROR == 0 || Instant.now().getEpochSecond() - LAST_ERROR > 60*10) {
-
+            if (LAST_ERROR == 0 || Instant.now().getEpochSecond() - LAST_ERROR > 60*5) {
+                if (LAST_REQUEST == 0 || Instant.now().getEpochSecond() - LAST_REQUEST > 10) {
+                    if (!REQUEST_QUEUE.isEmpty()) {
+                        items.addAll(REQUEST_QUEUE);
+                        items = items.stream().distinct().toList();
+                    }
                 List<ItemStack> processedItems = new ArrayList<>();
                 for (ItemStack item : items) {
                     String key = URLDecoder.decode(getItemNameFormatted(item), StandardCharsets.UTF_8).replaceAll("\\d", "").trim();
@@ -135,46 +148,71 @@ public class PriceFetcher {
 
                     String requestString = "https://bc.pichuhat.dev/api/mod/itemset/" + serverID + "?";
                     for (ItemStack item : processedItems) {
-                        requestString = requestString + "item=" + getItemNameFormatted(item) + "&";
+                        String iname = getItemNameFormatted(item);
+                        if (!iname.trim().isEmpty()) {
+                            requestString = requestString + "item=" + getItemNameFormatted(item) + "&";
+                        }
                     }
 
                     requestString = requestString.substring(0, requestString.length() - 1);
 
+                    LOGGER.info("Making request to: {}", requestString);
+
                     HttpRequest request = HttpRequest.newBuilder()
                             .uri(URI.create(requestString))
+                            .header("User-Agent", "BlossomPricerClient/" + MOD_VERSION + " (+bc.pichuhat.dev)")
                             .GET()
                             .build();
                     HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
                     int statusCode = response.statusCode();
+
+                    if (statusCode == 400) {
+                        JsonObject j = JsonParser.parseString(response.body()).getAsJsonObject();
+                        if (!j.isEmpty()) {
+                            if (Objects.equals(j.get("message").getAsString(), "No items")) {
+                                return;
+                            }
+                        }
+                    }
+
                     if (statusCode >= 200 && statusCode < 300) {
-                        JsonObject jsonResponse = JsonParser.parseString(response.body()).getAsJsonObject();
+                        JsonObject jsonResponse = parseString(response.body()).getAsJsonObject();
                         if (!jsonResponse.isEmpty()) {
                             for (String key : jsonResponse.keySet()) {
                                 try {
                                     String value = jsonResponse.get(key).getAsString();
                                     PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), value);
                                 } catch (Exception _) {
-                                    for (ItemStack i : processedItems) {
+                                    if (!PRICE_CACHE.containsKey(key)) {
                                         PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), "UNMATCHED");
                                     }
                                 }
                             }
+                            LAST_REQUEST = Instant.now().getEpochSecond();
                         } else {
                             for (ItemStack i : processedItems) {
                                 String key = URLDecoder.decode(getItemNameFormatted(i), StandardCharsets.UTF_8).replaceAll("\\d", "").trim();
-                                PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), "UNMATCHED");
+                                if (!PRICE_CACHE.containsKey(key)) {
+                                    PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), "UNMATCHED");
+                                }
                             }
                         }
                     } else {
                         for (ItemStack i : processedItems) {
                             String key = URLDecoder.decode(getItemNameFormatted(i), StandardCharsets.UTF_8).replaceAll("\\d", "").trim();
-                            PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), "UNMATCHED");
+                            if (!PRICE_CACHE.containsKey(key)) {
+                                PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), "UNMATCHED");
+                            }
                         }
-                        Minecraft.getInstance().player.sendSystemMessage(Component.literal("Failed to send request to BlossomPricer server, retrying in 10min"));
+                        assert Minecraft.getInstance().player != null;
+                        Minecraft.getInstance().player.sendSystemMessage(Component.literal("Failed to send request to BlossomPricer server, retrying in 5mins").withStyle(ChatFormatting.RED).withStyle(ChatFormatting.BOLD));
                         System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
                         LAST_ERROR = Instant.now().getEpochSecond();
                     }
+                }
+                } else {
+                    REQUEST_QUEUE.addAll(items);
                 }
             }
         }
