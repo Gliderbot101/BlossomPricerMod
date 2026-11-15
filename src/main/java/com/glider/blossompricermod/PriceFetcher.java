@@ -31,7 +31,6 @@ import static java.util.Map.entry;
 
 public class PriceFetcher {
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
-    public static HashMap<String, String> PRICE_CACHE = new HashMap<String, String>();
     public static HashMap<String, String> CRATE_IDS = new HashMap<String, String>();
     public static HashMap<String, String> NAME_MAP = new HashMap<String, String>();
     public static long LAST_ERROR = 0;
@@ -41,6 +40,10 @@ public class PriceFetcher {
 
     public static List<ItemStack> REQUEST_QUEUE = new ArrayList<>();
 
+    public static HashMap<String, String> PRICE_CACHE_CHERRY = new HashMap<String, String>();
+    public static HashMap<String, String> PRICE_CACHE_LOTUS = new HashMap<String, String>();
+    public static HashMap<String, String> PRICE_CACHE_SPIRIT = new HashMap<String, String>();
+    public static HashMap<String, String> PRICE_CACHE_TULIP = new HashMap<String, String>();
 
 
     public static void fetchCrateIds() throws IOException, InterruptedException {
@@ -124,7 +127,12 @@ public class PriceFetcher {
                         items.addAll(REQUEST_QUEUE);
                         items = items.stream().distinct().toList();
                     }
-                List<ItemStack> processedItems = new ArrayList<>();
+
+
+                    HashMap<String, String> PRICE_CACHE = getPriceCache();
+
+
+                    List<ItemStack> processedItems = new ArrayList<>();
                 for (ItemStack item : items) {
                     String key = URLDecoder.decode(getItemNameFormatted(item), StandardCharsets.UTF_8).replaceAll("\\d", "").trim();
                     if (!PRICE_CACHE.containsKey(key)) {
@@ -190,6 +198,7 @@ public class PriceFetcher {
                                 }
                             }
                             LAST_REQUEST = Instant.now().getEpochSecond();
+                            setPriceCache(PRICE_CACHE);
                         } else {
                             for (ItemStack i : processedItems) {
                                 String key = URLDecoder.decode(getItemNameFormatted(i), StandardCharsets.UTF_8).replaceAll("\\d", "").trim();
@@ -197,6 +206,7 @@ public class PriceFetcher {
                                     PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), "UNMATCHED");
                                 }
                             }
+                            setPriceCache(PRICE_CACHE);
                         }
                     } else {
                         for (ItemStack i : processedItems) {
@@ -205,6 +215,7 @@ public class PriceFetcher {
                                 PRICE_CACHE.put(key.replaceAll("\\d", "").trim(), "UNMATCHED");
                             }
                         }
+                        setPriceCache(PRICE_CACHE);
                         assert Minecraft.getInstance().player != null;
                         Minecraft.getInstance().player.sendSystemMessage(Component.literal("Failed to send request to BlossomPricer server, retrying in 5mins").withStyle(ChatFormatting.RED).withStyle(ChatFormatting.BOLD));
                         System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
@@ -218,7 +229,41 @@ public class PriceFetcher {
         }
     }
 
+    public static HashMap<String, String> getPriceCache() {
+        HashMap<String, String> PRICE_CACHE = new HashMap<>();
+
+        if (Objects.equals(server, "Cherry")) {
+           PRICE_CACHE = PRICE_CACHE_CHERRY;
+        }
+        if (Objects.equals(server, "Spirit")) {
+            PRICE_CACHE = PRICE_CACHE_SPIRIT;
+        }
+        if (Objects.equals(server, "Lotus")) {
+            PRICE_CACHE = PRICE_CACHE_LOTUS;
+        }
+        if (Objects.equals(server, "Tulip")) {
+            PRICE_CACHE = PRICE_CACHE_TULIP;
+        }
+        return PRICE_CACHE;
+    }
+
+    public static void setPriceCache(HashMap<String, String>  priceCache) {
+        if (Objects.equals(server, "Cherry")) {
+            PRICE_CACHE_CHERRY = priceCache;
+        }
+        if (Objects.equals(server, "Spirit")) {
+            PRICE_CACHE_SPIRIT = priceCache;
+        }
+        if (Objects.equals(server, "Lotus")) {
+            PRICE_CACHE_LOTUS = priceCache;
+        }
+        if (Objects.equals(server, "Tulip")) {
+            PRICE_CACHE_TULIP = priceCache;
+        }
+    }
+
     public static String getPriceStringFormatted(String itemname) {
+        HashMap<String, String> PRICE_CACHE = getPriceCache();
         String res =  PRICE_CACHE.getOrDefault(itemname.replaceAll("\\d", "").trim(), "Unknown");
         if (res.contains("UNMATCHED")) {
             return "Unknown";

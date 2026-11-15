@@ -84,9 +84,6 @@ public class ScoreboardExtractor {
                     if (tulip) {
                         server = "Tulip";
                     }
-                    if (!Objects.equals(BPricer.server, server)) {
-                        PriceFetcher.PRICE_CACHE.clear();
-                    }
                     BPricer.server = server;
                 }
 

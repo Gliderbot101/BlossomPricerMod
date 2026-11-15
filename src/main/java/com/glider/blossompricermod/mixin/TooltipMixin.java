@@ -60,7 +60,7 @@ public abstract class TooltipMixin {
             if (customData.copyTag().contains("PublicBukkitValues")) {
                 if (customData.copyTag().getCompoundOrEmpty("PublicBukkitValues").contains("executableitems:ei-id")) {
 
-                    if (!PRICE_CACHE.containsKey(stack.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", "").replaceAll("\\d", "").trim())) {
+                    if (!getPriceCache().containsKey(stack.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", "").replaceAll("\\d", "").trim())) {
                         List<ItemStack> items = new ArrayList<ItemStack>();
                         items.add(stack);
                         fetchManyPrices(items);
