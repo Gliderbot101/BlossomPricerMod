@@ -62,8 +62,29 @@ public abstract class TooltipMixin {
 
                     if (!getPriceCache().containsKey(stack.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", "").replaceAll("\\d", "").trim())) {
                         List<ItemStack> items = new ArrayList<ItemStack>();
-                        items.add(stack);
-                        fetchManyPrices(items);
+                        if (!IN_PROGRESS.contains(stack)) {
+                            if (!FETCHING_HOVER) {
+                                items.add(stack);
+                                IN_PROGRESS.add(stack);
+                                FETCHING_HOVER = true;
+                                CompletableFuture.runAsync(() -> {
+                                    try {
+                                        fetchManyPrices(items);
+                                        IN_PROGRESS.remove(stack);
+                                        FETCHING_HOVER = false;
+                                    } catch (IOException e) {
+                                        ;
+                                    } catch (InterruptedException e) {
+                                        ;
+                                    }
+                                }).exceptionally(throwable -> {
+                                    throwable.printStackTrace();
+                                    return null;
+                                });
+                            }
+                        } else {
+                            REQUEST_QUEUE.add(stack);
+                        }
                     }
 
                     Component customLoreLine = Component.literal("Latest Price for " + BPricer.server + " : " + PriceFetcher.getPriceStringFormatted(stack.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", ""))).withStyle(ChatFormatting.ITALIC).withStyle(ChatFormatting.YELLOW);

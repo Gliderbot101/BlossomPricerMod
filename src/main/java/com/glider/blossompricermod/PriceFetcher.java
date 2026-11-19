@@ -23,6 +23,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 
 import static com.glider.blossompricermod.BPricer.*;
@@ -31,23 +33,26 @@ import static java.util.Map.entry;
 
 public class PriceFetcher {
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
-    public static HashMap<String, String> CRATE_IDS = new HashMap<String, String>();
-    public static HashMap<String, String> NAME_MAP = new HashMap<String, String>();
+    public static ConcurrentHashMap<String, String> CRATE_IDS = new ConcurrentHashMap<String, String>();
+    public static ConcurrentHashMap<String, String> NAME_MAP = new ConcurrentHashMap<String, String>();
     public static long LAST_ERROR = 0;
     public static long LAST_ERROR_C = 0;
 
     public static long LAST_REQUEST = 0;
 
-    public static List<ItemStack> REQUEST_QUEUE = new ArrayList<>();
+    public static Set<ItemStack> REQUEST_QUEUE = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    public static Set<ItemStack> IN_PROGRESS = Collections.newSetFromMap(new ConcurrentHashMap<>());;
 
-    public static HashMap<String, String> PRICE_CACHE_CHERRY = new HashMap<String, String>();
-    public static HashMap<String, String> PRICE_CACHE_LOTUS = new HashMap<String, String>();
-    public static HashMap<String, String> PRICE_CACHE_SPIRIT = new HashMap<String, String>();
-    public static HashMap<String, String> PRICE_CACHE_TULIP = new HashMap<String, String>();
+    public static boolean FETCHING_HOVER = false;
+
+    public static ConcurrentHashMap<String, String> PRICE_CACHE_CHERRY = new ConcurrentHashMap<String, String>();
+    public static ConcurrentHashMap<String, String> PRICE_CACHE_LOTUS = new ConcurrentHashMap<String, String>();
+    public static ConcurrentHashMap<String, String> PRICE_CACHE_SPIRIT = new ConcurrentHashMap<String, String>();
+    public static ConcurrentHashMap<String, String> PRICE_CACHE_TULIP = new ConcurrentHashMap<String, String>();
 
 
     public static void fetchCrateIds() throws IOException, InterruptedException {
-        if (LAST_ERROR_C == 0 || Instant.now().getEpochSecond() - LAST_ERROR_C > 60*5) {
+        if (LAST_ERROR_C == 0 || Instant.now().getEpochSecond() - LAST_ERROR_C > 60*2) {
         if (!Objects.equals(server, "")) {
             if (CRATE_IDS.isEmpty()) {
                 String requestString = "https://bc.pichuhat.dev/api/cratelist";
@@ -74,7 +79,7 @@ public class PriceFetcher {
                 } else {
                     LAST_ERROR_C = Instant.now().getEpochSecond();
                     assert Minecraft.getInstance().player != null;
-                    Minecraft.getInstance().player.sendSystemMessage(Component.literal("Failed to send request to BlossomPricer server, retrying in 5mins").withStyle(ChatFormatting.RED).withStyle(ChatFormatting.BOLD));
+                    Minecraft.getInstance().player.sendSystemMessage(Component.literal("Failed to send request to BlossomPricer server, retrying in 2mins").withStyle(ChatFormatting.RED).withStyle(ChatFormatting.BOLD));
                     System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
                 }
             }
@@ -121,8 +126,8 @@ public class PriceFetcher {
 
     public static void fetchManyPrices(List<ItemStack> items) throws IOException, InterruptedException {
         if (!Objects.equals(server, "")) {
-            if (LAST_ERROR == 0 || Instant.now().getEpochSecond() - LAST_ERROR > 60*5) {
-                if (LAST_REQUEST == 0 || Instant.now().getEpochSecond() - LAST_REQUEST > 10) {
+            if (LAST_ERROR == 0 || Instant.now().getEpochSecond() - LAST_ERROR > 60*2) {
+                if (LAST_REQUEST == 0 || Instant.now().getEpochSecond() - LAST_REQUEST > 5) {
                     if (!REQUEST_QUEUE.isEmpty()) {
                         items.addAll(REQUEST_QUEUE);
                         items = items.stream().distinct().toList();
@@ -130,7 +135,7 @@ public class PriceFetcher {
                     }
 
 
-                    HashMap<String, String> PRICE_CACHE = getPriceCache();
+                    ConcurrentHashMap<String, String> PRICE_CACHE = getPriceCache();
 
 
                     List<ItemStack> processedItems = new ArrayList<>();
@@ -181,7 +186,6 @@ public class PriceFetcher {
                         if (!j.isEmpty()) {
                             if (Objects.equals(j.get("message").getAsString(), "No items")) {
                                 System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
-                                LAST_ERROR = Instant.now().getEpochSecond();
                                 return;
                             }
                         }
@@ -220,7 +224,7 @@ public class PriceFetcher {
                         }
                         setPriceCache(PRICE_CACHE);
                         assert Minecraft.getInstance().player != null;
-                        Minecraft.getInstance().player.sendSystemMessage(Component.literal("Failed to send request to BlossomPricer server, retrying in 5mins").withStyle(ChatFormatting.RED).withStyle(ChatFormatting.BOLD));
+                        Minecraft.getInstance().player.sendSystemMessage(Component.literal("Failed to send request to BlossomPricer server, retrying in 2mins").withStyle(ChatFormatting.RED).withStyle(ChatFormatting.BOLD));
                         System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
                         LAST_ERROR = Instant.now().getEpochSecond();
                     }
@@ -232,8 +236,8 @@ public class PriceFetcher {
         }
     }
 
-    public static HashMap<String, String> getPriceCache() {
-        HashMap<String, String> PRICE_CACHE = new HashMap<>();
+    public static ConcurrentHashMap<String, String> getPriceCache() {
+        ConcurrentHashMap<String, String> PRICE_CACHE = new ConcurrentHashMap<>();
 
         if (Objects.equals(server, "Cherry")) {
            PRICE_CACHE = PRICE_CACHE_CHERRY;
@@ -254,7 +258,11 @@ public class PriceFetcher {
         return REQUEST_QUEUE.stream().anyMatch(e -> e.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", "").equals(itemname));
     }
 
-    public static void setPriceCache(HashMap<String, String>  priceCache) {
+    public static boolean isBeingFetched(String itemname) {
+        return IN_PROGRESS.stream().anyMatch(e -> e.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", "").equals(itemname));
+    }
+
+    public static void setPriceCache(ConcurrentHashMap<String, String>  priceCache) {
         if (Objects.equals(server, "Cherry")) {
             PRICE_CACHE_CHERRY = priceCache;
         }
@@ -270,10 +278,13 @@ public class PriceFetcher {
     }
 
     public static String getPriceStringFormatted(String itemname) {
+        if (isBeingFetched(itemname)) {
+            return "Fetching...";
+        }
         if (isInQueue(itemname)) {
             return "Processing...";
         }
-        HashMap<String, String> PRICE_CACHE = getPriceCache();
+        ConcurrentHashMap<String, String> PRICE_CACHE = getPriceCache();
         String res =  PRICE_CACHE.getOrDefault(itemname.replaceAll("\\d", "").trim(), "Unknown");
         if (res.contains("UNMATCHED")) {
             return "Unknown";
