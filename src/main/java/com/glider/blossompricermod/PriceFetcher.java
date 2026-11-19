@@ -126,6 +126,7 @@ public class PriceFetcher {
                     if (!REQUEST_QUEUE.isEmpty()) {
                         items.addAll(REQUEST_QUEUE);
                         items = items.stream().distinct().toList();
+                        REQUEST_QUEUE.clear();
                     }
 
 
@@ -179,6 +180,8 @@ public class PriceFetcher {
                         JsonObject j = JsonParser.parseString(response.body()).getAsJsonObject();
                         if (!j.isEmpty()) {
                             if (Objects.equals(j.get("message").getAsString(), "No items")) {
+                                System.out.println("[BlossomPricerMod] Failed to read data. Status: " + statusCode + " Body: " + response.body());
+                                LAST_ERROR = Instant.now().getEpochSecond();
                                 return;
                             }
                         }
@@ -247,6 +250,10 @@ public class PriceFetcher {
         return PRICE_CACHE;
     }
 
+    public static boolean isInQueue(String itemname) {
+        return REQUEST_QUEUE.stream().anyMatch(e -> e.getDisplayName().getString().replace("§", "").replace("[", "").replace("]", "").equals(itemname));
+    }
+
     public static void setPriceCache(HashMap<String, String>  priceCache) {
         if (Objects.equals(server, "Cherry")) {
             PRICE_CACHE_CHERRY = priceCache;
@@ -263,6 +270,9 @@ public class PriceFetcher {
     }
 
     public static String getPriceStringFormatted(String itemname) {
+        if (isInQueue(itemname)) {
+            return "Processing...";
+        }
         HashMap<String, String> PRICE_CACHE = getPriceCache();
         String res =  PRICE_CACHE.getOrDefault(itemname.replaceAll("\\d", "").trim(), "Unknown");
         if (res.contains("UNMATCHED")) {

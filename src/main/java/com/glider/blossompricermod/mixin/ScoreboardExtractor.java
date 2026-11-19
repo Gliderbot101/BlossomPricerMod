@@ -33,7 +33,7 @@ public class ScoreboardExtractor {
 
     @Inject(method = "displayScoreboardSidebar", at = @At("HEAD"))
     private void onRenderScoreboardSidebar(GuiGraphicsExtractor guiGraphics, Objective objective, CallbackInfo ci) {
-        if (callCounter.incrementAndGet() >= 200) {
+        if (callCounter.incrementAndGet() >= 100) {
             callCounter.set(0);
             if (objective == null) return;
 
