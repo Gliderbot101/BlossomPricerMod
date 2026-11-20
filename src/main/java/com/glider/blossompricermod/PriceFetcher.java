@@ -167,9 +167,10 @@ public class PriceFetcher {
                             requestString = requestString + "item=" + getItemNameFormatted(item) + "&";
                         }
                     }
-
+                    if (requestString.endsWith("?")) {
+                        return;
+                    }
                     requestString = requestString.substring(0, requestString.length() - 1);
-
                     LOGGER.info("Making request to: {}", requestString);
 
                     HttpRequest request = HttpRequest.newBuilder()
